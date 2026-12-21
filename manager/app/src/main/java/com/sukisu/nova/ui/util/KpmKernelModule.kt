@@ -12,7 +12,7 @@ import java.nio.ByteOrder
 
 private const val KPM_DIR = "/data/adb/kpm"
 private const val LEGACY_KPM_BOOT_SCRIPT = "/data/adb/post-fs-data.d/kpm-host.sh"
-private val KMI_PATTERN = Regex("""android\d+-\d+(?:\.\d+)*""")
+private val KMI_PATTERN = Regex("""android\d+-\d+(?:\.\d+)*(?:-kg\d+)?""")
 
 /**
  * Persisted host name used when the kernel has no GKI KMI to name it after.

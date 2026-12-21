@@ -584,7 +584,8 @@ val downloadKpmTools = tasks.register("downloadKpmTools") {
 // carries them.  KPM_MODULE_DIR remains an explicit local-development override.
 val kpmKmiNames = listOf(
     "android12-5.10", "android13-5.10", "android13-5.15", "android14-5.15",
-    "android14-6.1", "android15-6.6", "android16-6.12", "android17-6.18",
+    "android14-6.1", "android15-6.6", "android16-6.12",
+    "android17-6.18-kg5", "android17-6.18-kg6",
 )
 val kpmModulesDir = layout.buildDirectory.dir("generated/kpmModules")
 val bundleKpmModules = tasks.register("bundleKpmModules") {

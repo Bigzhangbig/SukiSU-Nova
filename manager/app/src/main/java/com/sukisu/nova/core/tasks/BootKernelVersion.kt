@@ -46,7 +46,7 @@ object BootKernelVersion {
     private val kmiGenerations = mapOf("android17-6.18" to listOf(5, 6))
 
     /** Mirrors ksud's format_kmi. */
-    private fun formatKmi(androidVersion: String, kernelVersion: String, generation: Int?): String {
+    fun formatKmi(androidVersion: String, kernelVersion: String, generation: Int?): String {
         val kmi = "$androidVersion-$kernelVersion"
         val generations = kmiGenerations[kmi] ?: return kmi
         val chosen = when (generation) {

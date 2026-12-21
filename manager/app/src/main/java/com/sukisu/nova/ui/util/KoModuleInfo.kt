@@ -2,6 +2,7 @@ package com.sukisu.nova.ui.util
 
 import android.content.Context
 import android.net.Uri
+import com.sukisu.nova.core.tasks.BootKernelVersion
 import com.sukisu.nova.parseKernelVersion
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -133,17 +134,22 @@ fun vermagicMatchesKernel(vermagic: String, kernelRelease: String): Boolean {
 }
 
 /** `5.10.198-android13-8-...` -> `android13-5.10`; null without an android tag. */
-private val KmiInVermagic = Regex("""(\d+\.\d+)(?:\S+)?(android\d+)""")
+private val KmiInVermagic = Regex("""(\d+\.\d+)(?:\S+)?(android\d+)(?:-(\d+))?""")
 
 /**
  * KMI encoded in a kernel release or vermagic, or null when the string has no
- * `androidN` tag. Non-GKI kernels (below 5.10) never carry one.
+ * `androidN` tag. Non-GKI kernels (below 5.10) never carry one. KMIs split per
+ * generation (6.18 -> kg5/kg6) use the same rule as ksud's format_kmi.
  */
 fun vermagicKmi(vermagic: String): String? {
     val release = vermagic.substringBefore(' ').trim()
     if (release.isEmpty()) return null
     val match = KmiInVermagic.find(release) ?: return null
-    return "${match.groupValues[2]}-${match.groupValues[1]}"
+    return BootKernelVersion.formatKmi(
+        match.groupValues[2],
+        match.groupValues[1],
+        match.groupValues[3].toIntOrNull(),
+    )
 }
 
 /** Major.minor of the release in a vermagic, e.g. `6.1.75-...` -> `6.1`. */
