@@ -45,6 +45,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,7 +70,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.sukisu.nova.R
-import com.sukisu.nova.ui.component.material.ExpressiveSlider
 import com.sukisu.nova.ui.component.material.ExpressiveSwitch
 import com.sukisu.nova.ui.component.material.TonalCard
 import kotlin.math.roundToInt
@@ -755,8 +755,9 @@ private fun KpmMaterialRangeField(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        ExpressiveSlider(
+        Slider(
             state = state,
+            onValueChange = { state.value = it },
             modifier = Modifier.fillMaxWidth(),
             enabled = enabled,
         )

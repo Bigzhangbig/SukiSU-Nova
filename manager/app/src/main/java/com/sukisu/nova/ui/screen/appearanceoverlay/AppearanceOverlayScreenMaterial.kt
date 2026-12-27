@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import com.sukisu.nova.ui.component.material.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSliderState
@@ -53,7 +54,6 @@ import com.sukisu.nova.R
 import com.sukisu.nova.ui.component.appearance.OverlayColorSwatch
 import com.sukisu.nova.ui.component.appearance.OverlayPresets
 import com.sukisu.nova.ui.component.appearance.titleRes
-import com.sukisu.nova.ui.component.material.CapsuleSlider
 import com.sukisu.nova.ui.component.material.ExpressiveScaffold
 import com.sukisu.nova.ui.component.material.ExpressiveToggleButton
 import com.sukisu.nova.ui.component.material.IconTile
@@ -287,8 +287,9 @@ fun AppearanceOverlayScreenMaterial(
                                         commit(AppearanceEffectKey.SHARPEN, 0f, 0f)
                                     },
                                 ) {
-                                    CapsuleSlider(
+                                    Slider(
                                         state = sharpenState,
+                                        onValueChange = { sharpenState.value = it },
                                         enabled = sharpenSupported,
                                         onValueChangeFinished = {
                                             val rounded = sharpenState.value.roundToInt().toFloat()
@@ -334,8 +335,9 @@ fun AppearanceOverlayScreenMaterial(
                                         commit(AppearanceEffectKey.SATURATION, 100f, 100f)
                                     },
                                 ) {
-                                    CapsuleSlider(
+                                    Slider(
                                         state = saturationState,
+                                        onValueChange = { saturationState.value = it },
                                         onValueChangeFinished = {
                                             val rounded = saturationState.value
                                                 .roundToInt()
@@ -361,8 +363,9 @@ fun AppearanceOverlayScreenMaterial(
                                         commit(AppearanceEffectKey.CONTRAST, 100f, 100f)
                                     },
                                 ) {
-                                    CapsuleSlider(
+                                    Slider(
                                         state = contrastState,
+                                        onValueChange = { contrastState.value = it },
                                         onValueChangeFinished = {
                                             val rounded = contrastState.value
                                                 .roundToInt()
@@ -388,8 +391,9 @@ fun AppearanceOverlayScreenMaterial(
                                         commit(AppearanceEffectKey.BRIGHTNESS, 0f, 0f)
                                     },
                                 ) {
-                                    CapsuleSlider(
+                                    Slider(
                                         state = brightnessState,
+                                        onValueChange = { brightnessState.value = it },
                                         onValueChangeFinished = {
                                             val rounded = brightnessState.value
                                                 .roundToInt()

@@ -102,6 +102,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -154,7 +155,6 @@ import com.sukisu.nova.ui.component.HomeCardStickerThumbnail
 import com.sukisu.nova.ui.component.themeimport.ThemeExportDialog
 import com.sukisu.nova.ui.component.material.ExpressiveConfirmDialog
 import com.sukisu.nova.ui.component.material.ExpressiveScaffold
-import com.sukisu.nova.ui.component.material.CapsuleSlider
 import com.sukisu.nova.ui.component.material.ExpressiveToggleButton
 import com.sukisu.nova.ui.component.material.IconTile
 import com.sukisu.nova.ui.component.material.LocalListItemShapes
@@ -918,8 +918,9 @@ fun ColorPaletteScreenMaterial(
                                                 ),
                                             )
                                             Spacer(Modifier.height(8.dp))
-                                            CapsuleSlider(
+                                            Slider(
                                                 state = alphaSliderState,
+                                                onValueChange = { alphaSliderState.value = it },
                                                 onValueChangeFinished = {
                                                     val percent = alphaSliderState.value.roundToInt()
                                                     alphaSliderState.value = percent.toFloat()
@@ -937,8 +938,9 @@ fun ColorPaletteScreenMaterial(
                                                 ),
                                             )
                                             Spacer(Modifier.height(8.dp))
-                                            CapsuleSlider(
+                                            Slider(
                                                 state = blurSliderState,
+                                                onValueChange = { blurSliderState.value = it },
                                                 onValueChangeFinished = {
                                                     val percent = blurSliderState.value.roundToInt()
                                                     blurSliderState.value = percent.toFloat()
@@ -956,8 +958,9 @@ fun ColorPaletteScreenMaterial(
                                                 ),
                                             )
                                             Spacer(Modifier.height(8.dp))
-                                            CapsuleSlider(
+                                            Slider(
                                                 state = scrimSliderState,
+                                                onValueChange = { scrimSliderState.value = it },
                                                 onValueChangeFinished = {
                                                     val percent = scrimSliderState.value.roundToInt()
                                                     scrimSliderState.value = percent.toFloat()
@@ -1306,8 +1309,9 @@ fun ColorPaletteScreenMaterial(
                                             (homePillScaleSliderState.value * 100).roundToInt(),
                                         ),
                                     )
-                                    CapsuleSlider(
+                                    Slider(
                                         state = homePillScaleSliderState,
+                                        onValueChange = { homePillScaleSliderState.value = it },
                                         onValueChangeFinished = {
                                             actions.onSetHomePillScale(homePillScaleSliderState.value)
                                         },
@@ -1333,8 +1337,9 @@ fun ColorPaletteScreenMaterial(
                                             (homeStatusScaleSliderState.value * 100).roundToInt(),
                                         ),
                                     )
-                                    CapsuleSlider(
+                                    Slider(
                                         state = homeStatusScaleSliderState,
+                                        onValueChange = { homeStatusScaleSliderState.value = it },
                                         onValueChangeFinished = {
                                             actions.onSetHomeStatusScale(homeStatusScaleSliderState.value)
                                         },
@@ -1359,8 +1364,9 @@ fun ColorPaletteScreenMaterial(
                                             (homeStatusWidthSliderState.value * 100).roundToInt(),
                                         ),
                                     )
-                                    CapsuleSlider(
+                                    Slider(
                                         state = homeStatusWidthSliderState,
+                                        onValueChange = { homeStatusWidthSliderState.value = it },
                                         onValueChangeFinished = {
                                             actions.onSetHomeStatusWidthFraction(
                                                 homeStatusWidthSliderState.value
@@ -1582,8 +1588,9 @@ fun ColorPaletteScreenMaterial(
                                             title = stringResource(R.string.settings_home_card_sticker_rotation),
                                             summary = "${editTransform.rotation.roundToInt()}°",
                                         )
-                                        CapsuleSlider(
+                                        Slider(
                                             state = rotationSliderState,
+                                            onValueChange = { rotationSliderState.value = it },
                                             onValueChangeFinished = {
                                                 val snapped = editTransform.copy(
                                                     rotation = rotationSliderState.value.roundToInt().toFloat()
@@ -1601,8 +1608,9 @@ fun ColorPaletteScreenMaterial(
                                             title = stringResource(R.string.settings_home_card_sticker_size),
                                             summary = "${(editTransform.size * 100).roundToInt()}%",
                                         )
-                                        CapsuleSlider(
+                                        Slider(
                                             state = sizeSliderState,
+                                            onValueChange = { sizeSliderState.value = it },
                                             onValueChangeFinished = {
                                                 val updated = editTransform.copy(size = sizeSliderState.value)
                                                 stickerDraft = stickerDraft.mapIndexed { i, sticker ->
@@ -1859,8 +1867,9 @@ fun ColorPaletteScreenMaterial(
                                     )
                                 }
 
-                                CapsuleSlider(
+                                Slider(
                                     state = sliderState,
+                                    onValueChange = { sliderState.value = it },
                                     onValueChangeFinished = { actions.onSetPageScale(sliderState.value) },
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -1928,8 +1937,9 @@ fun ColorPaletteScreenMaterial(
                                     )
                                 }
 
-                                CapsuleSlider(
+                                Slider(
                                     state = sliderState,
+                                    onValueChange = { sliderState.value = it },
                                     onValueChangeFinished = {
                                         actions.onSetModuleDescriptionMaxLines(sliderState.value.roundToInt())
                                     },
