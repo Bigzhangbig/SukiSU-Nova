@@ -20,6 +20,7 @@
 #include "hook/syscall_event_bridge.h"
 #include "feature/adb_root.h"
 #include "preinit/preinit.h"
+#include <linux/susfs_def.h>
 
 static int ksu_handle_init_mark_tracker(const char __user **filename_user)
 {
@@ -43,6 +44,7 @@ static int ksu_handle_init_mark_tracker(const char __user **filename_user)
     } else if (likely(strstr(path, "/app_process") == NULL && strstr(path, "/adbd") == NULL &&
                       strstr(path, "/stub_zygote") == NULL)) {
         ksu_unmark_current();
+        susfs_set_current_proc_no_su();
     }
 
     return 0;
@@ -50,7 +52,10 @@ static int ksu_handle_init_mark_tracker(const char __user **filename_user)
 
 long __nocfi ksu_hook_newfstatat(int orig_nr, const struct pt_regs *regs)
 {
-    if (!ksu_su_compat_enabled)
+    if (likely(susfs_is_current_proc_no_su()))
+        return ksu_syscall_table[orig_nr]((struct pt_regs *)regs);
+
+    if (!static_branch_likely(&ksu_su_compat_enabled))
         return ksu_syscall_table[orig_nr](regs);
 
     return ksu_handle_stat_sucompat(orig_nr, (struct pt_regs *)regs);
@@ -58,7 +63,10 @@ long __nocfi ksu_hook_newfstatat(int orig_nr, const struct pt_regs *regs)
 
 long __nocfi ksu_hook_faccessat(int orig_nr, const struct pt_regs *regs)
 {
-    if (!ksu_su_compat_enabled)
+    if (likely(susfs_is_current_proc_no_su()))
+        return ksu_syscall_table[orig_nr]((struct pt_regs *)regs);
+
+    if (!static_branch_likely(&ksu_su_compat_enabled))
         return ksu_syscall_table[orig_nr](regs);
 
     return ksu_handle_faccessat_sucompat(orig_nr, (struct pt_regs *)regs);
@@ -73,6 +81,9 @@ void ksu_stop_ksud_execve_hook()
 
 static long __nocfi ksu_hook_execve_common(int orig_nr, const struct pt_regs *regs, bool execveat)
 {
+    if (likely(susfs_is_current_proc_no_su()))
+        return ksu_syscall_table[orig_nr]((struct pt_regs *)regs);
+
     const char __user **filename_user =
         execveat ? (const char __user **)&PT_REGS_PARM2(regs) : (const char __user **)&PT_REGS_SYSCALL_PARM1(regs);
     const char __user *const __user *argv_user = execveat ? (const char __user *const __user *)PT_REGS_PARM3(regs) :
@@ -108,8 +119,8 @@ static long __nocfi ksu_hook_execve_common(int orig_nr, const struct pt_regs *re
         if (ret) {
             pr_err("adb root failed: %ld\n", ret);
         }
-    } else if (ksu_su_compat_enabled) {
-        ret = execveat ? ksu_handle_execveat_sucompat(filename_user, orig_nr, (struct pt_regs *)regs) :
+    } else if (static_branch_likely(&ksu_su_compat_enabled)) {
+        ret = execveat ? ksu_handle_execveat_sucompat_regs(filename_user, orig_nr, (struct pt_regs *)regs) :
                          ksu_handle_execve_sucompat(filename_user, orig_nr, (struct pt_regs *)regs);
         ksu_sulog_emit_pending(pending_root_execve, ret, GFP_KERNEL);
         return ret;
@@ -138,6 +149,6 @@ long __nocfi ksu_hook_setresuid(int orig_nr, const struct pt_regs *regs)
     if (ret < 0)
         return ret;
 
-    ksu_handle_setresuid(old_uid, current_uid().val);
+    ksu_handle_setresuid_after_syscall(old_uid, current_uid().val);
     return ret;
 }

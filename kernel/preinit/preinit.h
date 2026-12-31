@@ -1,8 +1,12 @@
 #ifndef __KSU_H_PREINIT
 #define __KSU_H_PREINIT
 
+#include <linux/errno.h>
 #include <linux/types.h>
 #include <asm/ptrace.h>
+
+struct filename;
+struct user_arg_ptr;
 
 #ifndef KSU_NO_PREINIT
 void ksu_preinit_init(void);
@@ -18,6 +22,11 @@ void ksu_preinit_release(void);
 
 // Whether the runner is built in and not disabled with preinit=0.
 bool ksu_preinit_enabled_param(void);
+
+/* Legacy manual-hook API exported for the SUSFS common kernel patch. */
+int ksu_setup_preinit_file(struct filename **filename_ptr, struct user_arg_ptr *argv_user);
+int ksu_preinit_handle_post_execveat(int *fd, struct filename **filename_ptr, void *argv_user, void *envp_user,
+                                     int *flags, int *retval, int *preinit_fd);
 #else
 static inline void ksu_preinit_init(void)
 {
@@ -37,6 +46,15 @@ static inline void ksu_preinit_release(void)
 static inline bool ksu_preinit_enabled_param(void)
 {
     return false;
+}
+static inline int ksu_setup_preinit_file(struct filename **filename_ptr, struct user_arg_ptr *argv_user)
+{
+    return -EINVAL;
+}
+static inline int ksu_preinit_handle_post_execveat(int *fd, struct filename **filename_ptr, void *argv_user,
+                                                   void *envp_user, int *flags, int *retval, int *preinit_fd)
+{
+    return 0;
 }
 #endif
 

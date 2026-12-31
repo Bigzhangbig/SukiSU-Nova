@@ -6,6 +6,7 @@
 #include <linux/sched.h>
 #include <linux/workqueue.h>
 #include <linux/moduleparam.h>
+#include <linux/susfs.h>
 
 #include "policy/allowlist.h"
 #include "policy/app_profile.h"
@@ -33,6 +34,8 @@
 #include "infra/symbol_resolver.h"
 #include "preinit/preinit.h"
 #include "extension/extension.h"
+#include "hook/setuid_hook.h"
+#include "feature/sucompat.h"
 
 #if defined(__x86_64__) && !defined(CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER)
 #include <asm/cpufeature.h>
@@ -162,6 +165,9 @@ int __init kernelsu_init(void)
     }
 
     ksu_syscall_hook_init();
+#ifdef CONFIG_KSU_SUSFS
+    susfs_init();
+#endif
 
     ksu_feature_init();
     ksu_sulog_init();
@@ -193,7 +199,15 @@ int __init kernelsu_init(void)
         ksu_dynamic_manager_load();
 
         ksu_stop_ksud_execve_hook();
+#ifdef CONFIG_KSU_SUSFS
+        // SUSFS manual-hook integration: common fs/exec.c, fs/open.c, fs/stat.c and
+        // kernel/sys.c call the legacy entry points directly, so the syscall hook
+        // manager stays disabled to avoid double handling.
+        ksu_setuid_hook_init();
+        ksu_sucompat_init();
+#else
         ksu_syscall_hook_manager_init();
+#endif
 
         ksu_throne_tracker_init();
         ksu_observer_init();
@@ -212,7 +226,15 @@ int __init kernelsu_init(void)
         }
 
     } else {
+#ifdef CONFIG_KSU_SUSFS
+        // SUSFS manual-hook integration: common fs/exec.c, fs/open.c, fs/stat.c and
+        // kernel/sys.c call the legacy entry points directly, so the syscall hook
+        // manager stays disabled to avoid double handling.
+        ksu_setuid_hook_init();
+        ksu_sucompat_init();
+#else
         ksu_syscall_hook_manager_init();
+#endif
 
         ksu_allowlist_init();
 
@@ -236,7 +258,13 @@ int __init kernelsu_init(void)
 void __exit kernelsu_exit(void)
 {
     // Phase 1: Stop all hooks first to prevent new callbacks
+#ifdef CONFIG_KSU_SUSFS
+    ksu_syscall_hook_exit();
+    ksu_sucompat_exit();
+    ksu_setuid_hook_exit();
+#else
     ksu_syscall_hook_manager_exit();
+#endif
 
     ksu_supercalls_exit();
 

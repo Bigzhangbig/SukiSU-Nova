@@ -52,23 +52,17 @@ static const char KERNEL_SU_RC[] =
     "\n";
 // clang-format on
 
+DEFINE_STATIC_KEY_TRUE(ksu_is_init_rc_hook_enabled);
+DEFINE_STATIC_KEY_TRUE(ksu_is_input_hook_enabled);
+DEFINE_STATIC_KEY_TRUE(is_init_second_stage_not_executed);
+DEFINE_STATIC_KEY_TRUE(is_first_zygote);
+
 static void stop_init_rc_hook();
 static void stop_execve_hook();
 
 static struct work_struct stop_input_hook_work;
 
 #define MAX_ARG_STRINGS 0x7FFFFFFF
-struct user_arg_ptr {
-#ifdef CONFIG_COMPAT
-    bool is_compat;
-#endif
-    union {
-        const char __user *const __user *native;
-#ifdef CONFIG_COMPAT
-        const compat_uptr_t __user *compat;
-#endif
-    } ptr;
-};
 
 static const char __user *get_user_arg_ptr(struct user_arg_ptr argv, int nr)
 {
@@ -149,7 +143,7 @@ fail:
     return false;
 }
 
-void ksu_handle_execveat_ksud(const char *path, struct user_arg_ptr *argv)
+static void ksu_handle_execveat_ksud_path(const char *path, struct user_arg_ptr *argv)
 {
     static const char app_process[] = "/system/bin/app_process";
     static bool first_zygote = true;
@@ -187,6 +181,60 @@ void ksu_handle_execveat_ksud(const char *path, struct user_arg_ptr *argv)
             ksu_stop_ksud_execve_hook();
         }
     }
+}
+
+
+/* Legacy manual-hook API called by common/fs/exec.c through the old sucompat. */
+int ksu_handle_execveat_ksud(int *fd, struct filename **filename_ptr,
+                             struct user_arg_ptr *argv,
+                             struct user_arg_ptr *envp, int *flags)
+{
+    struct filename *filename;
+    static const char app_process[] = "/system/bin/app_process";
+
+    /* This applies to versions Android 10+ */
+    static const char system_bin_init[] = "/system/bin/init";
+
+    if (!filename_ptr)
+        return 0;
+
+    filename = *filename_ptr;
+    if (IS_ERR(filename)) {
+        return 0;
+    }
+
+    if (static_branch_unlikely(&is_init_second_stage_not_executed)) {
+        // https://cs.android.com/android/platform/superproject/+/android-16.0.0_r2:system/core/init/main.cpp;l=77
+        if (unlikely(!memcmp(filename->name, system_bin_init, sizeof(system_bin_init) - 1) && argv)) {
+            char buf[16];
+            if (check_argv(*argv, 1, "second_stage", buf, sizeof(buf))) {
+                pr_info("/system/bin/init second_stage executed\n");
+                ksu_preinit_release();
+                ksu_selinux_hide_handle_second_stage();
+                apply_kernelsu_rules();
+                cache_sid();
+                setup_ksu_cred();
+                ksu_feature_apply_forced();
+                ksu_module_blacklist_apply();
+                static_branch_disable(&is_init_second_stage_not_executed);
+            }
+        }
+    }
+
+    if (static_branch_unlikely(&is_first_zygote)) {
+        if (unlikely(!memcmp(filename->name, app_process, sizeof(app_process) - 1) && argv)) {
+            char buf[16];
+            if (check_argv(*argv, 1, "-Xzygote", buf, sizeof(buf))) {
+                pr_info("exec zygote, /data prepared, second_stage: %d\n",
+                        !static_key_enabled(&is_init_second_stage_not_executed));
+                ksu_preinit_release();
+                on_post_fs_data();
+                static_branch_disable(&is_first_zygote);
+            }
+        }
+    }
+
+    return 0;
 }
 
 static ssize_t (*orig_read)(struct file *, char __user *, size_t, loff_t *);
@@ -471,7 +519,7 @@ static void ksu_install_rc_hook(struct file *file)
     file->f_op = &fops_proxy;
 }
 
-static void ksu_handle_sys_read(unsigned int fd, char __user **buf_ptr, size_t *count_ptr)
+void ksu_handle_sys_read(unsigned int fd)
 {
     struct file *file = fget(fd);
     if (!file) {
@@ -552,6 +600,32 @@ bool ksu_is_safe_mode()
     return false;
 }
 
+
+/* Legacy manual-hook API called by common/fs/stat.c (vfs_fstat). */
+void ksu_handle_vfs_fstat(int fd, loff_t *kstat_size_ptr)
+{
+    loff_t orig_size = *kstat_size_ptr;
+    size_t extra = 0;
+    bool is_rc = false;
+    struct file *file = fget(fd);
+
+    if (file) {
+        if (is_init_rc(file)) {
+            pr_info("stat init.rc");
+            is_rc = true;
+            load_module_rc_once();
+        }
+        fput(file);
+    }
+
+    if (is_rc) {
+        extra = ksu_rc_len + module_rc_len;
+        *kstat_size_ptr = orig_size + extra;
+        pr_info("adding rc len: %lld -> %lld (static=%zu module=%zu)", orig_size, *kstat_size_ptr, ksu_rc_len,
+                module_rc_len);
+    }
+}
+
 static void ksu_execve_hook_ksud_common(const char __user *filename_user, const char __user *const __user *argv_user)
 {
     struct user_arg_ptr argv = { .ptr.native = argv_user };
@@ -573,7 +647,7 @@ static void ksu_execve_hook_ksud_common(const char __user *filename_user, const 
         return;
     }
 
-    ksu_handle_execveat_ksud(path, &argv);
+    ksu_handle_execveat_ksud_path(path, &argv);
 }
 
 void ksu_execve_hook_ksud(const struct pt_regs *regs)
@@ -596,10 +670,8 @@ static long (*orig_sys_read)(const struct pt_regs *regs);
 static long ksu_sys_read(const struct pt_regs *regs)
 {
     unsigned int fd = PT_REGS_SYSCALL_PARM1(regs);
-    char __user **buf_ptr = (char __user **)&PT_REGS_PARM2(regs);
-    size_t *count_ptr = (size_t *)&PT_REGS_PARM3(regs);
 
-    ksu_handle_sys_read(fd, buf_ptr, count_ptr);
+    ksu_handle_sys_read(fd);
     return orig_sys_read(regs);
 }
 
@@ -643,6 +715,7 @@ static long ksu_sys_fstat(const struct pt_regs *regs)
     return ret;
 }
 
+#ifndef CONFIG_KSU_SUSFS
 static int input_handle_event_handler_pre(struct kprobe *p, struct pt_regs *regs)
 {
     unsigned int *type = (unsigned int *)&PT_REGS_PARM2(regs);
@@ -655,10 +728,18 @@ static struct kprobe input_event_kp = {
     .symbol_name = "input_event",
     .pre_handler = input_handle_event_handler_pre,
 };
+#endif
 
 static void do_stop_input_hook(struct work_struct *work)
 {
+#ifdef CONFIG_KSU_SUSFS
+    if (static_key_enabled(&ksu_is_input_hook_enabled)) {
+        static_branch_disable(&ksu_is_input_hook_enabled);
+        pr_info("ksu_input_hook is disabled\n");
+    }
+#else
     unregister_kprobe(&input_event_kp);
+#endif
 }
 
 static void stop_init_rc_hook()
@@ -681,6 +762,7 @@ void ksu_stop_input_hook_runtime(void)
 // ksud: module support
 void __init ksu_ksud_init()
 {
+#ifndef CONFIG_KSU_SUSFS
     int ret;
 
     ksu_syscall_table_hook(__NR_read, ksu_sys_read, &orig_sys_read);
@@ -688,6 +770,10 @@ void __init ksu_ksud_init()
 
     ret = register_kprobe(&input_event_kp);
     pr_info("ksud: input_event_kp: %d\n", ret);
+#else
+    /* SUSFS manual-hook build: common fs/read_write.c, fs/stat.c and
+     * drivers/input/input.c drive the legacy entry points instead. */
+#endif
 
     INIT_WORK(&stop_input_hook_work, do_stop_input_hook);
 }
@@ -697,7 +783,9 @@ void __exit ksu_ksud_exit()
     // TODO:
     // this should be done before unregister vfs_read_kp
     // stop_init_rc_hook();
+#ifndef CONFIG_KSU_SUSFS
     unregister_kprobe(&input_event_kp);
+#endif
 
     if (module_rc_buf) {
         free_module_rc();

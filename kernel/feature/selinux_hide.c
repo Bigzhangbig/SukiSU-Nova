@@ -205,7 +205,7 @@ out:
 }
 
 static int my_setprocattr(const char *name, void *value, size_t size);
-struct ksu_lsm_hook selinux_setprocattr_hook = KSU_LSM_HOOK_INIT(setprocattr, "selinux_setprocattr", my_setprocattr, 0);
+struct ksu_lsm_hook selinux_setprocattr_hook = KSU_LSM_HOOK_INIT(setprocattr, "handle_selinux_setprocattr", my_setprocattr, 0);
 
 /*
  * get the security ID of a set of credentials
@@ -435,7 +435,7 @@ call_orig:
 }
 
 static struct ksu_lsm_hook selinux_inode_setxattr_hook =
-    KSU_LSM_HOOK_INIT(inode_setxattr, "selinux_inode_setxattr", my_inode_setxattr, 0);
+    KSU_LSM_HOOK_INIT(inode_setxattr, "handle_selinux_inode_setxattr", my_inode_setxattr, 0);
 
 static int selinux_hide_init_setxattr()
 {
@@ -447,7 +447,7 @@ static int selinux_hide_init_setxattr()
 
     inode_doinit_with_dentry_fn = ksu_resolve_symbol_for_functable_hook("inode_doinit_with_dentry");
     // Set original before publishing callback to other CPUs
-    selinux_inode_setxattr_hook.original = ksu_resolve_symbol_for_functable_hook("selinux_inode_setxattr");
+    selinux_inode_setxattr_hook.original = ksu_resolve_symbol_for_functable_hook("handle_selinux_inode_setxattr");
     if (!inode_doinit_with_dentry_fn || !selinux_inode_setxattr_hook.original)
         return -ENOENT;
     return 0;
@@ -456,7 +456,7 @@ static int selinux_hide_init_setxattr()
 static DEFINE_STATIC_KEY_FALSE(fake_status_initialize_key);
 static struct page *fake_status = NULL;
 
-static void initialize_fake_status()
+void initialize_fake_status()
 {
     mutex_lock(&selinux_state.status_lock);
     if (fake_status)
@@ -687,6 +687,8 @@ static const struct ksu_feature_handler selinux_hide_handler = {
 
 void ksu_selinux_hide_handle_second_stage()
 {
+    if (!selinux_state.status_page)
+        selinux_kernel_status_page(&selinux_state);
     initialize_fake_status();
     // https://github.com/torvalds/linux/blame/e8c2f9fdadee7cbc75134dc463c1e0d856d6e5c7/security/selinux/selinuxfs.c#L2014
     if (fake_status) {

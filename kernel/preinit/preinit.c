@@ -14,6 +14,7 @@
 #include "util.h"
 #include "hook/syscall_hook.h"
 #include "preinit/preinit.h"
+#include "runtime/ksud.h"
 
 #define INIT_PATH "/system/bin/init"
 
@@ -160,4 +161,18 @@ bool ksu_preinit_handle_execve(const char __user **filename_user, const char __u
         *ret = ksu_syscall_table[orig_nr](regs);
     }
     return true;
+}
+
+/* Legacy manual-hook API used by the SUSFS common kernel patch when preinit is
+ * enabled in the common tree.  The c8051be3 preinit path above is driven by the
+ * syscall hook bridge instead, so these are dormant compatibility exports. */
+int ksu_setup_preinit_file(struct filename **filename_ptr, struct user_arg_ptr *argv_user)
+{
+    return -EINVAL;
+}
+
+int ksu_preinit_handle_post_execveat(int *fd, struct filename **filename_ptr, void *argv_user, void *envp_user,
+                                     int *flags, int *retval, int *preinit_fd)
+{
+    return 0;
 }

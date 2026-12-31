@@ -12,8 +12,11 @@
 
 #include "adb_root.h"
 #include "arch.h"
+#include "policy/app_profile.h"
 #include "policy/feature.h"
 #include "selinux/selinux.h"
+#include <linux/sched/task_stack.h>
+#include <linux/susfs_def.h>
 
 #include "klog.h" // IWYU pragma: keep
 
@@ -192,6 +195,140 @@ long ksu_adb_root_handle_execveat(struct pt_regs *regs)
         return do_ksu_adb_root_handle_execve((const char __user *)PT_REGS_PARM2(regs), regs,
                                              (unsigned long *)&PT_REGS_SYSCALL_PARM4(regs));
     }
+    return 0;
+}
+
+
+/* Legacy manual-hook API: common/fs/exec.c ultimately reaches this through
+ * sucompat's ksu_handle_execveat_init() with a kernel filename string and a
+ * pointer to the caller's user_arg_ptr envp slot. */
+static inline long is_exec_adbd_filename(const char *filename)
+{
+    if (strstr(filename, "adbd"))
+        pr_info("is_exec_adbd() => filename: %s\n", filename);
+
+    return (susfs_starts_with(filename, "/apex/") && susfs_ends_with(filename, "/adbd"));
+}
+
+static long setup_ld_preload_legacy(void ***envp_user_ptr)
+{
+    static const char kLdPreload[] = "LD_PRELOAD=/data/adb/ksu/lib/libadbroot.so";
+    static const char kLdLibraryPath[] = "LD_LIBRARY_PATH=/data/adb/ksu/lib";
+    static const size_t kReadEnvBatch = 16;
+    static const size_t kPtrSize = sizeof(unsigned long);
+    unsigned long stackp = current_user_stack_pointer();
+    unsigned long envp, ld_preload_p, ld_library_path_p;
+    unsigned long *envp_p = (unsigned long *)envp_user_ptr;
+    unsigned long *tmp_env_p = NULL, *tmp_env_p2 = NULL;
+    size_t env_count = 0, total_size;
+    long ret;
+
+    envp = (unsigned long)untagged_addr((unsigned long)*envp_p);
+
+    ld_preload_p = stackp = ALIGN_DOWN(stackp - sizeof(kLdPreload), 8);
+    ret = copy_to_user((void __user *)ld_preload_p, kLdPreload, sizeof(kLdPreload));
+    if (ret != 0) {
+        pr_warn("write ld_preload when adb_root_handle_execveat failed: %ld\n", ret);
+        return -EFAULT;
+    }
+
+    ld_library_path_p = stackp = ALIGN_DOWN(stackp - sizeof(kLdLibraryPath), 8);
+    ret = copy_to_user((void __user *)ld_library_path_p, kLdLibraryPath, sizeof(kLdLibraryPath));
+    if (ret != 0) {
+        pr_warn("write ld_library_path when adb_root_handle_execveat failed: %ld\n", ret);
+        return -EFAULT;
+    }
+
+    for (;;) {
+        tmp_env_p2 = krealloc(tmp_env_p, (env_count + kReadEnvBatch + 2) * kPtrSize, GFP_KERNEL);
+        if (tmp_env_p2 == NULL) {
+            pr_err("alloc tmp env failed\n");
+            ret = -ENOMEM;
+            goto out_release_env_p;
+        }
+        tmp_env_p = tmp_env_p2;
+        ret = copy_from_user(&tmp_env_p[env_count], (void __user *)(envp + env_count * kPtrSize),
+                             kReadEnvBatch * kPtrSize);
+        if (ret < 0) {
+            pr_warn("Access envp when adb_root_handle_execveat failed: %ld\n", ret);
+            ret = -EFAULT;
+            goto out_release_env_p;
+        }
+        size_t read_count = kReadEnvBatch * kPtrSize - ret;
+        size_t max_new_env_count = read_count / kPtrSize, new_env_count = 0;
+        bool meet_zero = false;
+        for (; new_env_count < max_new_env_count; new_env_count++) {
+            if (!tmp_env_p[new_env_count + env_count]) {
+                meet_zero = true;
+                break;
+            }
+        }
+        if (!meet_zero) {
+            if (read_count % kPtrSize != 0) {
+                pr_err("unaligned envp array!\n");
+                ret = -EFAULT;
+                goto out_release_env_p;
+            } else if (ret != 0) {
+                pr_err("truncated envp array!\n");
+                ret = -EFAULT;
+                goto out_release_env_p;
+            }
+        }
+        env_count += new_env_count;
+        if (meet_zero)
+            break;
+    }
+
+    tmp_env_p[env_count++] = ld_preload_p;
+    tmp_env_p[env_count++] = ld_library_path_p;
+    tmp_env_p[env_count++] = 0;
+    total_size = env_count * kPtrSize;
+
+    stackp -= total_size;
+    ret = copy_to_user((void __user *)stackp, tmp_env_p, total_size);
+    if (ret != 0) {
+        pr_err("copy new env failed: %ld\n", ret);
+        ret = -EFAULT;
+        goto out_release_env_p;
+    }
+
+    *envp_p = stackp;
+    ret = 0;
+
+out_release_env_p:
+    if (tmp_env_p) {
+        kfree(tmp_env_p);
+    }
+
+    return ret;
+}
+
+long ksu_adb_root_handle_execveat_filename(const char *filename, void __user ***envp_user_ptr)
+{
+    long ret;
+
+    if (!static_branch_unlikely(&ksu_adb_root)) {
+        return 0;
+    }
+    if (likely(is_exec_adbd_filename(filename) != 1)) {
+        return 0;
+    }
+    if (unlikely(is_libadbroot_ok() != 1)) {
+        return 0;
+    }
+
+    ret = setup_ld_preload_legacy((void ***)envp_user_ptr);
+    if (ret) {
+        return ret;
+    }
+
+    pr_info("escape to root for adb\n");
+    escape_to_root_for_adb_root();
+
+    ret = escape_with_root_profile();
+    if (ret)
+        pr_err("escape_with_root_profile() failed: %d\n", (int)ret);
+
     return 0;
 }
 
