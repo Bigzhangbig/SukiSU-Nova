@@ -36,6 +36,7 @@
 #include "policy/feature.h"
 #include "hook/lsm_hook.h"
 #include "util.h"
+#include "selinux_filter.h"
 
 static DEFINE_MUTEX(selinux_hide_mutex);
 static bool ksu_selinux_hide_enabled __read_mostly = false;
@@ -115,6 +116,8 @@ static ssize_t my_write_context(struct file *file, char *buf, size_t size)
     if (likely(current_uid().val < 10000)) {
         return orig_context_write(file, buf, size);
     }
+    ksu_sf_sanitize_context(buf, size);
+
     char *canon = NULL;
     u32 sid, len;
     ssize_t length;
@@ -180,6 +183,11 @@ static ssize_t my_write_access(struct file *file, char *buf, size_t size)
     sconlen = strlen(scon);
     tconlen = strlen(tcon);
 
+    ksu_sf_sanitize_context(scon, sconlen);
+    ksu_sf_sanitize_context(tcon, tconlen);
+    sconlen = strlen(scon);
+    tconlen = strlen(tcon);
+
     length =
         security_context_to_sid_with_policy(backup_sepolicy, scon, sconlen, &ssid, SECSID_NULL, GFP_KERNEL, NULL, NULL);
     if (length) {
@@ -193,6 +201,7 @@ static ssize_t my_write_access(struct file *file, char *buf, size_t size)
     }
 
     security_compute_av_user_with_policy(backup_sepolicy, ssid, tsid, tclass, &avd);
+    ksu_sf_mask_access(scon, tcon, tclass, &avd.allowed, &avd.seqno);
 
     // stock reads 1; a loader load_policy may have bumped the backup before we load
     avd.seqno = 1;
@@ -251,6 +260,9 @@ static int __nocfi my_setprocattr(const char *name, void *value, size_t size)
     if (likely(current_uid().val < 10000)) {
         goto call_orig;
     }
+
+    /* Hide dynamic added types on every procattr path, not just "current". */
+    ksu_sf_sanitize_context((char *)value, size);
 
     if (strcmp(name, "current")) {
         goto call_orig;
@@ -355,6 +367,9 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
 
     if (likely(current_uid().val < 10000) || strcmp(name, XATTR_NAME_SELINUX))
         goto call_orig;
+
+    /* Sanitize before any early exit so CAP_MAC_ADMIN callers stay covered. */
+    ksu_sf_sanitize_context((char *)value, size);
 
     // Keep native force parsing for callers with CAP_MAC_ADMIN
     if (!cap_capable_fn || !cap_capable_fn(current_cred(), &init_user_ns, CAP_MAC_ADMIN, CAP_OPT_NOAUDIT))
@@ -730,6 +745,7 @@ static void hook_selinux_status_open()
 
 void __init ksu_selinux_hide_init()
 {
+    ksu_sf_init();
     if (ksu_register_feature_handler(&selinux_hide_handler)) {
         pr_err("Failed to register selinux_hide feature handler\n");
     }
@@ -755,6 +771,7 @@ void __exit ksu_selinux_hide_exit()
         __free_page(fake_status);
     fake_status = NULL;
     mutex_unlock(&selinux_state.status_lock);
+    ksu_sf_exit();
 }
 
 void ksu_selinux_hide_drop_backup_if_unused()
